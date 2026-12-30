@@ -660,8 +660,15 @@ window.ReSourceDemo = (function () {
     dlg.addEventListener("close", function () { if (active) render(); });
     window.addEventListener("resize", function () { if (active && S.tour) placeTour(); });
     document.getElementById("tourBtn").addEventListener("click", function () { startTour(); render(); });
-    document.getElementById("resetBtn").addEventListener("click", function () {
-      if (!confirm("Reset the demo to its starting inventory?")) return;
+    var resetBtn = document.getElementById("resetBtn"), resetTimer = null;
+    resetBtn.addEventListener("click", function () {
+      // Two-click confirm, built into the page (browser pop-ups are blocked in some embeds).
+      if (!resetTimer) {
+        resetBtn.textContent = "Click again to reset";
+        resetTimer = setTimeout(function () { resetBtn.textContent = "Reset demo"; resetTimer = null; }, 3000);
+        return;
+      }
+      clearTimeout(resetTimer); resetTimer = null; resetBtn.textContent = "Reset demo";
       var keepTour = !!S.tour; S = fresh(); lastLog = 0; if (keepTour) startTour(); render();
     });
   }
