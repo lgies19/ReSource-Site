@@ -78,7 +78,7 @@ window.ReSourceDemo = (function () {
   function time() { return new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
 
   /* ---------- State ---------- */
-  var S, root, dlg, tourEl, active = false, lastStep = -1, lastLog = 0;
+  var S, root, dlg, tourEl, opener = null, announced = 0, annStep = -1, active = false, lastStep = -1, lastLog = 0;
 
   function blankDraft() { return { photo: "", cat: "", qty: "", name: "", cond: "A", bulk: false, handoff: "dropoff", window: WINDOWS[0], price: "", touched: false }; }
 
@@ -128,8 +128,15 @@ window.ReSourceDemo = (function () {
   function submitDraft() {
     var d = S.draft, msg = root.querySelector("#sf-msg");
     var qty = Number(d.qty), price = Number(d.price);
-    if (!d.cat || !qty || qty < 1 || !d.name.trim() || !price || price < 1) {
-      if (msg) { msg.style.color = "#A33"; msg.textContent = "Add a category, quantity, description and price first."; }
+    var bad = [["cat", !d.cat], ["qty", !qty || qty < 1], ["name", !d.name.trim()], ["price", !price || price < 1]];
+    var firstBad = null;
+    bad.forEach(function (b) {
+      var el = root.querySelector("#sf-" + b[0]);
+      if (el) { el.setAttribute("aria-invalid", String(b[1])); if (b[1] && !firstBad) firstBad = el; }
+    });
+    if (firstBad) {
+      if (msg) { msg.classList.add("bad"); msg.textContent = "Add a category, quantity, description, and price."; }
+      firstBad.focus();
       return false;
     }
     var it = { id: ++S.seq, name: d.name.trim(), cat: d.cat, qty: qty, cond: d.cond, grade: null, price: Math.round(price),
@@ -210,34 +217,34 @@ window.ReSourceDemo = (function () {
   function tStage() { var it = tourItem(); return it ? stage(it) : -1; }
   var TOUR = [
     { role: "seller", title: "List leftover material",
-      body: "You’re Front Range Remodeling, wrapping up a kitchen job. Tap the <b>Drywall stack</b> photo, choose <b>Request pickup</b>, check the suggested price and payout, then post it.",
-      why: "The payout preview shows the seller exactly what pickup and commission cost before they commit.",
+      body: "You’re Front Range Remodeling, finishing a kitchen job. Tap <b>Drywall stack</b>, choose <b>Request pickup</b>, and post the listing.",
+      why: "Sellers see their payout, after fees, before they commit.",
       target: "form", done: function () { return !!tourItem(); },
       auto: function () { applyPhoto(PHOTOSETS[0]); S.draft.handoff = "pickup"; submitDraft(); } },
     { role: "hub", title: "ReSource collects it",
-      body: "You’re now the ReSource hub team. Your new listing is in <b>Incoming handoffs</b>. Mark it picked up.",
-      why: "Nothing reaches buyers until it physically arrives at the hub. That’s why the inventory is real.",
+      body: "You’re now the hub team. Find the new listing under <b>Incoming handoffs</b> and mark it picked up.",
+      why: "Buyers only see items that have reached the hub, so the inventory is always real.",
       target: "item", done: function () { return tStage() >= 1; }, auto: function () { receive(S.tour.item); } },
     { role: "hub", title: "Inspect and grade",
-      body: "Pick a grade and publish. Try <b>B</b> first to see how the price changes, then decide.",
-      why: "Staff apply one A/B/C standard instead of trusting the seller’s description. The grade sets the price.",
+      body: "Pick a grade and publish. Try <b>B</b> to see the price drop.",
+      why: "Staff grade every item to one standard. The grade sets the price.",
       target: "item", done: function () { return tStage() >= 2; }, auto: function () { publish(S.tour.item); } },
     { role: "buyer", title: "A buyer finds it",
-      body: "You’re a buyer renovating a rental. Your drywall is highlighted. Open <b>Details</b> or just <b>Add to cart</b>. Tick the nonprofit box to see their discount.",
-      why: "Buyers see the grade, quantity and savings versus retail, which makes secondhand feel safe.",
+      body: "You’re now a buyer. Add the highlighted drywall to your cart. Tick the nonprofit box to see the discount.",
+      why: "Grades and savings versus retail make secondhand feel safe.",
       target: "item", done: function () { return S.cart.indexOf(S.tour.item) >= 0 || tStage() >= 3; }, auto: function () { addToCart(S.tour.item); } },
     { role: "buyer", title: "Check out",
-      body: "Open the <b>Cart</b>, choose hub pickup or delivery, and place the order.",
-      why: "Pickup at the hub is free. Delivery is a flat $35, another revenue line for ReSource.",
+      body: "Open the <b>Cart</b>, choose pickup or delivery, and place the order.",
+      why: "Hub pickup is free. Delivery is $35, an extra revenue stream.",
       target: "cart", done: function () { return tStage() >= 3; },
       auto: function () { addToCart(S.tour.item); var r = checkout(); if (r) showConfirm(r); } },
-    { role: "hub", title: "Hand over and pay the seller",
-      body: "The buyer collects the order. Confirm the handover in <b>Orders to hand over</b> to release the seller’s payout.",
-      why: "ReSource holds the money until the handover, which protects both sides.",
+    { role: "hub", title: "Hand over and pay out",
+      body: "The buyer collects the order. Confirm the handover to release the seller’s payout.",
+      why: "We hold payment until handover to protect both sides.",
       target: "item", done: function () { return tStage() >= 4; }, auto: function () { payout(S.tour.item); } },
     { role: "seller", title: "The loop is closed",
-      body: "Back as the seller: your listing shows <b>Paid</b>. Open <b>Payout breakdown</b> to see where the money went, and check the impact numbers at the top.",
-      why: "One listing, three roles: the seller recovered value, the buyer saved money, ReSource earned its fees and the material stayed out of the landfill.",
+      body: "You’re the seller again. Your listing shows <b>Paid</b>. Open <b>Payout breakdown</b>, then check the totals at the top.",
+      why: "One listing: the seller earned money, the buyer saved, ReSource earned fees, and the material skipped the landfill.",
       target: "item", final: true }
   ];
 
@@ -261,7 +268,7 @@ window.ReSourceDemo = (function () {
     var pill = st.role === "hub" ? "pill hub" : st.role === "buyer" ? "pill buy" : "pill";
     var h = '<div class="th"><span>Guided demo · Step ' + n + " of " + TOUR.length + '</span><button type="button" data-act="tour-end" aria-label="End guided demo">×</button></div>' +
       '<div class="prog"><i style="width:' + (n / TOUR.length * 100) + '%"></i></div>' +
-      '<div class="tb"><span class="' + pill + '">You are: ' + roleName + "</span><h4>" + st.title + "</h4><p>" + st.body + '</p><p class="why"><b>Why it matters:</b> ' + st.why + "</p></div>" +
+      '<div class="tb"><span class="' + pill + '">You are: ' + roleName + '</span><h2 class="th2">' + st.title + '</h2><p>' + st.body + '</p><p class="why"><b>Why it matters:</b> ' + st.why + "</p></div>" +
       '<div class="tf">';
     if (S.role !== st.role) h += '<button class="btn sm" type="button" data-act="role" data-role="' + st.role + '">Go to ' + roleName + " view</button>";
     if (st.final) h += '<button class="btn sm" type="button" data-act="tour-end">Finish</button><button class="btn sm o" type="button" data-act="tour-start">Run it again</button>';
@@ -292,7 +299,7 @@ window.ReSourceDemo = (function () {
       if (lastStep !== S.tour.step + ":" + S.role) {
         lastStep = S.tour.step + ":" + S.role;
         var r = el.getBoundingClientRect();
-        if (r.top < 80 || r.bottom > window.innerHeight - 40) el.scrollIntoView({ block: "center", behavior: "smooth" });
+        if (r.top < 80 || r.bottom > window.innerHeight - 40) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       }
     }
   }
@@ -302,22 +309,34 @@ window.ReSourceDemo = (function () {
     if (!root || !active) return;
     advanceTour();
     root.innerHTML = rolesHTML() + impactHTML() +
-      '<div class="dgrid"><div class="view" id="dv">' + viewHTML() + '</div><div class="sidecol"><div id="tourSlot"></div><aside class="panel feed" aria-label="Marketplace activity">' + feedHTML() + "</aside></div></div>";
+      '<div class="dgrid"><div class="view" id="dv">' + viewHTML() + '</div><div class="sidecol"><div id="tourSlot"></div><section class="panel feed" aria-labelledby="feedH" tabindex="0">' + feedHTML() + "</section></div></div>";
     S.flash = "";
+    announce();
     if (S.role === "seller") updateQuote();
     renderTour(); highlight(); save();
+  }
+
+  // Read out what just happened, since the activity feed updates silently.
+  function announce() {
+    var el = document.getElementById("announce"), top = S.log.length ? S.log[0].id : 0;
+    var msg = "";
+    if (announced && top > announced) msg = S.log.filter(function (e) { return e.id > announced; }).reverse().map(function (e) { return e.text; }).join(" ");
+    var step = S.tour ? S.tour.step : -1;
+    if (step >= 0 && step !== annStep) msg += (msg ? " " : "") + "Guided demo, step " + (step + 1) + " of " + TOUR.length + ": " + TOUR[step].title + ".";
+    annStep = step; announced = top;
+    if (el && msg) el.textContent = msg;
   }
 
   function rolesHTML() {
     var tasks = S.items.filter(function (it) { return it.status === "submitted" || it.status === "received" || it.status === "sold"; }).length;
     var mine = S.items.filter(function (it) { return it.mine && !sold(it); }).length;
     var roles = [
-      { k: "seller", cls: "", t: "Seller", d: "Front Range Remodeling lists surplus", b: mine, bl: "active listings" },
-      { k: "hub", cls: "hub", t: "ReSource hub", d: "Collect, inspect, grade, pay out", b: tasks, bl: "tasks waiting" },
-      { k: "buyer", cls: "buy", t: "Buyer", d: "Shop graded inventory", b: S.cart.length, bl: "in cart" }
+      { k: "seller", cls: "", t: "Seller", d: "List your surplus", b: mine, bl: "active listings" },
+      { k: "hub", cls: "hub", t: "ReSource hub", d: "Collect, grade, pay out", b: tasks, bl: "tasks waiting" },
+      { k: "buyer", cls: "buy", t: "Buyer", d: "Shop graded stock", b: S.cart.length, bl: "in cart" }
     ];
-    return '<div class="roles" role="tablist" aria-label="Choose a role">' + roles.map(function (r) {
-      return '<button class="role ' + r.cls + '" role="tab" type="button" aria-selected="' + (S.role === r.k) + '" data-act="role" data-role="' + r.k + '">' +
+    return '<div class="roles" role="group" aria-label="Choose a role">' + roles.map(function (r) {
+      return '<button class="role ' + r.cls + '" type="button" aria-pressed="' + (S.role === r.k) + '" data-act="role" data-role="' + r.k + '">' +
         '<span class="ic">' + svg(r.k) + "</span><span><b>" + r.t + "</b><span>" + r.d + "</span></span>" +
         (r.b ? '<span class="badge" title="' + r.b + " " + r.bl + '">' + r.b + "</span>" : "") + "</button>";
     }).join("") + "</div>";
@@ -337,7 +356,7 @@ window.ReSourceDemo = (function () {
   }
 
   function feedHTML() {
-    var h = '<h3 style="font-size:17px">Marketplace activity</h3><p class="muted" style="font-size:13px;margin:4px 0 0">What each side sees as things happen. <span class="pill">Seller</span> <span class="pill hub">Hub</span> <span class="pill buy">Buyer</span></p><ol>';
+    var h = '<h2 id="feedH" class="h3sm">Marketplace activity</h2><p class="muted" style="font-size:13px;margin:4px 0 0">What each side sees, as it happens. <span class="pill">Seller</span> <span class="pill hub">Hub</span> <span class="pill buy">Buyer</span></p><ol>';
     var top = S.log.length ? S.log[0].id : 0;
     S.log.forEach(function (e) {
       var who = { seller: "Seller", hub: "Hub", buyer: "Buyer" }[e.role] || "";
@@ -364,11 +383,11 @@ window.ReSourceDemo = (function () {
   /* Seller */
   function sellerHTML() {
     var d = S.draft;
-    var h = '<div class="panel" data-tour="form"><div class="vhead"><div><h2 style="font-size:24px">List leftover material</h2><p>You are <b>' + ME + "</b>, finishing a kitchen remodel with material left over.</p></div></div>" +
+    var h = '<div class="panel" data-tour="form"><div class="vhead"><div><h2 style="font-size:24px">List leftover material</h2><p>You’re <b>' + ME + "</b>, with material left from a kitchen job.</p></div></div>" +
       '<form id="sf" class="sform" novalidate><div>' +
       '<span class="lbl">1. Snap photos</span><div class="photos">' + PHOTOSETS.map(function (p) {
         return '<button type="button" class="photo" data-act="photo" data-ps="' + p.id + '" aria-pressed="' + (d.photo === p.id) + '">' + tile(p.cat) + p.label + "</button>";
-      }).join("") + '</div><p class="ai" id="sf-ai">' + (d.photo ? "✓ Category, quantity and condition suggested from photos. Edit anything." : "Pick a sample photo, or fill in the details yourself.") + "</p>" +
+      }).join("") + '</div><p class="ai" id="sf-ai">' + (d.photo ? "<span aria-hidden=\"true\">✓ </span>Category, quantity, and condition filled in from your photos. Edit anything." : "Pick a sample photo, or fill in the details yourself.") + "</p>" +
       '<div class="row2"><div><label for="sf-cat">Category</label><select id="sf-cat" name="cat"><option value="">Choose…</option>' +
       Object.keys(CATS).map(function (k) { return opt(k, CATS[k].label, d.cat); }).join("") + "</select></div>" +
       '<div><label for="sf-qty">Quantity (<span id="sf-unit">' + (d.cat ? CATS[d.cat].unit : "units") + '</span>)</label><input id="sf-qty" name="qty" type="number" min="1" inputmode="numeric" value="' + esc(d.qty) + '"></div></div>' +
@@ -383,7 +402,7 @@ window.ReSourceDemo = (function () {
       WINDOWS.map(function (w) { return opt(w, w, d.window); }).join("") + "</select></div>" +
       '<label for="sf-price">3. Asking price for the lot ($)</label><input id="sf-price" name="price" type="number" min="1" inputmode="numeric" value="' + esc(d.price) + '">' +
       '<p class="msg" id="sf-msg" role="status">' + esc(S.flash || "") + "</p>" +
-      '<button class="btn" type="submit">Post listing</button></div><aside class="quote" id="sf-quote" aria-live="polite"></aside></form></div>';
+      '<button class="btn" type="submit">Post listing</button></div><div class="quote" id="sf-quote" aria-live="polite"></div></form></div>';
 
     var mine = S.items.filter(function (it) { return it.mine; });
     var pending = 0, paid = 0, div = 0;
@@ -398,17 +417,17 @@ window.ReSourceDemo = (function () {
     var b = breakdown(it), note = "";
     if (it.grade && it.grade !== it.cond) note = '<p class="note">Graded ' + it.grade + " (you estimated " + it.cond + "). Price adjusted by the grading standard.</p>";
     var payLine = it.status === "paid" ? "<b>Paid " + money(b.net) + "</b>" : "Est. payout <b>" + money(b.net) + "</b>";
-    return '<div class="lrow" data-id="' + it.id + '">' + tile(it.cat) + '<div class="main"><div class="top"><div><h4>' + esc(it.name) + '</h4><p class="meta">' + qtyText(it) + " · " + money(it.price) + (it.grade ? " · Grade " + it.grade : " asking") + "</p></div>" + statusPill(it) + "</div>" +
+    return '<div class="lrow" data-id="' + it.id + '">' + tile(it.cat) + '<div class="main"><div class="top"><div><h3>' + esc(it.name) + '</h3><p class="meta">' + qtyText(it) + " · " + money(it.price) + (it.grade ? " · Grade " + it.grade : " asking") + "</p></div>" + statusPill(it) + "</div>" +
       stepsHTML(it) + note + '<div class="acts"><span class="note">' + payLine + '</span><button class="btn xs o" type="button" data-act="breakdown" data-id="' + it.id + '">Payout breakdown</button></div></div></div>';
   }
 
   function quoteHTML() {
     var d = S.draft, qty = Number(d.qty);
-    if (!d.cat || !qty) return "<h4>Price estimate</h4><p class=\"muted\" style=\"font-size:14px;margin:0\">Choose a photo or a category and quantity to see a suggested price and your payout.</p>";
+    if (!d.cat || !qty) return "<h3>Price estimate</h3><p class=\"muted\" style=\"font-size:14px;margin:0\">Pick a photo, or choose a category and quantity, to see a price.</p>";
     var rg = range(d.cat, qty, d.cond), price = Number(d.price) || rg.mid;
     var fake = { price: price, handoff: d.handoff, bulk: d.bulk };
     var b = breakdown(fake), ret = CATS[d.cat].retail * qty;
-    var h = "<h4>Suggested price</h4><div class=\"range\">" + money(rg.lo) + "–" + money(rg.hi) + "</div>" +
+    var h = "<h3>Suggested price</h3><div class=\"range\">" + money(rg.lo) + "–" + money(rg.hi) + "</div>" +
       '<p class="muted" style="font-size:12.5px;margin:2px 0 10px">Grade ' + d.cond + " items sell for about " + Math.round(GR[d.cond].f * 100) + "% of the " + money(ret) + " retail price.</p>" +
       '<table class="money"><tr><td>Asking price</td><td>' + money(price) + "</td></tr><tr><td>Commission (15%)</td><td>" + money(-b.commission) + "</td></tr>" +
       "<tr><td>" + (d.handoff === "pickup" ? "Pickup fee" : "Drop-off") + "</td><td>" + (b.pickup ? money(-b.pickup) : "Free") + "</td></tr>" +
@@ -432,6 +451,7 @@ window.ReSourceDemo = (function () {
     d.cat = v("cat").value; d.qty = v("qty").value; d.name = v("name").value; d.cond = v("cond").value; d.bulk = v("bulk").checked;
     d.handoff = f.querySelector('input[name="handoff"]:checked').value; d.window = v("window").value;
     if (e && e.target === price) { d.price = price.value; d.touched = true; }
+    if (e && e.target.getAttribute("aria-invalid") === "true" && e.target.value) e.target.removeAttribute("aria-invalid");
     if (!d.touched && d.cat && Number(d.qty) && (prev.cat !== d.cat || prev.qty !== d.qty || prev.cond !== d.cond)) {
       d.price = suggested(d.cat, Number(d.qty), d.cond); price.value = d.price;
     }
@@ -448,13 +468,13 @@ window.ReSourceDemo = (function () {
       return '<div class="panel"><div class="lane-h"><h3>' + title + "</h3>" + (list.length ? '<span class="badge">' + list.length + "</span>" : "") + '</div><p class="muted" style="font-size:14px;margin:4px 0 12px">' + sub + '</p><div class="stack">' +
         (list.length ? list.map(row).join("") : '<p class="empty">Nothing waiting.</p>') + "</div></div>";
     }
-    var h = '<div class="vhead"><div><h2 style="font-size:24px">ReSource hub, Boulder</h2><p>You’re the operations team. Every item is collected, inspected and graded here before a buyer can see it.</p></div></div>';
+    var h = '<div class="vhead"><div><h2 style="font-size:24px">ReSource hub, Boulder</h2><p>You’re the operations team. Items are collected, graded, and published here.</p></div></div>';
     h += lane("1. Incoming handoffs", "Pickups to run and drop-offs to expect.", inc, function (it) {
       return '<div class="lrow" data-id="' + it.id + '">' + tile(it.cat) + '<div class="main"><div class="top"><div><h4>' + esc(it.name) + '</h4><p class="meta">' + qtyText(it) + " · " + esc(it.seller) + (it.mine ? " (you, as seller)" : "") + "</p></div>" + statusPill(it) + "</div>" +
         '<p class="note" style="margin:6px 0 0">' + (it.handoff === "pickup" ? "Pickup: " + esc(it.window) + " · fee " + money(pickupFee(it)) : "Seller drop-off at the hub") + " · Seller estimate: Grade " + it.cond + "</p>" +
         '<div class="acts"><button class="btn xs hub" type="button" data-act="receive" data-id="' + it.id + '">' + (it.handoff === "pickup" ? "Mark picked up" : "Mark dropped off") + "</button></div></div></div>";
     });
-    h += lane("2. Inspect and grade", "Check the material, assign a grade and publish it to buyers.", insp, function (it) {
+    h += lane("2. Inspect and grade", "Check it, grade it, and publish it.", insp, function (it) {
       var g = S.hubGrade[it.id] || it.cond, np = gradedPrice(it, g);
       return '<div class="lrow" data-id="' + it.id + '">' + tile(it.cat) + '<div class="main"><div class="top"><div><h4>' + esc(it.name) + '</h4><p class="meta">' + qtyText(it) + " · " + esc(it.seller) + " · asked " + money(it.price) + " as Grade " + it.cond + "</p></div>" + statusPill(it) + "</div>" +
         '<div class="check">' + ["Quantity matches", "No water damage", "Packaging intact"].map(function (c, i) {
@@ -462,11 +482,11 @@ window.ReSourceDemo = (function () {
           return '<label><input type="checkbox" data-chk="' + i + '" data-id="' + it.id + '"' + (on ? " checked" : "") + "> " + c + "</label>";
         }).join("") + "</div>" +
         '<div class="acts"><span class="note">Grade:</span><div class="gpick" role="group" aria-label="Assign grade">' + ["A", "B", "C"].map(function (x) {
-          return '<button type="button" data-act="grade" data-id="' + it.id + '" data-g="' + x + '" aria-pressed="' + (g === x) + '" title="' + GR[x].label + '">' + x + "</button>";
+          return '<button type="button" data-act="grade" data-id="' + it.id + '" data-g="' + x + '" aria-pressed="' + (g === x) + '" aria-label="Grade ' + x + ', ' + GR[x].label + '">' + x + "</button>";
         }).join("") + '</div><span class="note">' + GR[g].label + " → <b>" + money(np) + "</b>" + (np !== it.price ? " (was " + money(it.price) + ")" : "") + "</span></div>" +
         '<div class="acts"><button class="btn xs hub" type="button" data-act="publish" data-id="' + it.id + '">Publish to marketplace</button></div></div></div>';
     });
-    h += lane("3. Orders to hand over", "Buyer collects or we deliver, then the seller is paid.", ord, function (it) {
+    h += lane("3. Orders to hand over", "Hand over each order, then pay the seller.", ord, function (it) {
       var b = breakdown(it);
       return '<div class="lrow" data-id="' + it.id + '">' + tile(it.cat) + '<div class="main"><div class="top"><div><h4>' + esc(it.name) + '</h4><p class="meta">' + esc(it.buyer || "") + "</p></div>" + statusPill(it) + "</div>" +
         '<p class="note" style="margin:6px 0 0">Sold ' + money(it.price) + " · ReSource keeps " + money(b.commission + b.pickup) + " · Seller gets " + money(b.net) + "</p>" +
@@ -504,7 +524,7 @@ window.ReSourceDemo = (function () {
     return list.map(function (it) {
       var p = buyerPrice(it), pct = Math.round((1 - p / retail(it)) * 100), inCart = S.cart.indexOf(it.id) >= 0;
       return '<article class="card" data-id="' + it.id + '">' + tile(it.cat) + '<div class="bd">' + '<span class="gbadge ' + it.grade + '" title="' + GR[it.grade].label + '">Grade ' + it.grade + " · " + GR[it.grade].label + "</span>" +
-        "<h4>" + esc(it.name) + '</h4><p class="meta" style="margin:0">' + qtyText(it) + (it.bulk ? " · Bulk lot" : "") + "<br>" + esc(it.seller) + "</p>" +
+        "<h3>" + esc(it.name) + '</h3><p class="meta" style="margin:0">' + qtyText(it) + (it.bulk ? " · Bulk lot" : "") + "<br>" + esc(it.seller) + "</p>" +
         '<div class="pr"><strong>' + money(p) + "</strong><s>" + money(retail(it)) + '</s></div><span class="save">' + pct + "% below retail" + (S.np ? " (nonprofit price)" : "") + "</span>" +
         '<div class="acts"><button class="btn xs o" type="button" data-act="detail" data-id="' + it.id + '">Details</button>' +
         (inCart ? '<button class="btn xs" type="button" data-act="uncart" data-id="' + it.id + '">✓ In cart</button>' : '<button class="btn xs buy" type="button" data-act="add" data-id="' + it.id + '">Add to cart</button>') +
@@ -514,7 +534,7 @@ window.ReSourceDemo = (function () {
 
   function buyerHTML() {
     var f = S.f;
-    return '<div class="panel"><div class="vhead"><div><h2 style="font-size:24px">Shop the Boulder hub</h2><p>Everything here has been collected, inspected and graded by ReSource.</p></div>' +
+    return '<div class="panel"><div class="vhead"><div><h2 style="font-size:24px">Shop the Boulder hub</h2><p>Every item has been inspected and graded.</p></div>' +
       '<button class="btn sm buy cartbtn" type="button" data-act="cart">' + svg("buyer").replace('<svg ', '<svg width="18" height="18" ') + " Cart" + (S.cart.length ? '<span class="badge">' + S.cart.length + "</span>" : "") + "</button></div>" +
       '<div class="toolbar"><div><label for="bq">Search</label><input id="bq" type="search" placeholder="drywall, tile, doors" value="' + esc(f.q) + '"></div>' +
       '<div><label for="bc">Category</label><select id="bc">' + opt("", "All materials", f.cat) + Object.keys(CATS).map(function (k) { return opt(k, CATS[k].label, f.cat); }).join("") + opt("bulk", "Bulk lots only", f.cat) + "</select></div>" +
@@ -531,8 +551,11 @@ window.ReSourceDemo = (function () {
 
   /* ---------- Dialogs ---------- */
   function openDialog(title, body, foot) {
-    dlg.innerHTML = '<div class="dh"><h3>' + title + '</h3><button class="x" type="button" data-act="close" aria-label="Close">×</button></div><div class="db">' + body + "</div>" + (foot ? '<div class="df">' + foot + "</div>" : "");
-    if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); }
+    dlg.innerHTML = '<div class="dh"><h2 id="dlgTitle">' + title + '</h2><button class="x" type="button" data-act="close" aria-label="Close">×</button></div><div class="db">' + body + "</div>" + (foot ? '<div class="df">' + foot + "</div>" : "");
+    if (!dlg.open) {
+      opener = document.activeElement;
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+    }
   }
   function closeDialog() { if (dlg.open) { if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); } }
 
@@ -556,7 +579,7 @@ window.ReSourceDemo = (function () {
     var t = cartTotals();
     if (!t.items.length) { openDialog("Your cart", '<p class="empty">Your cart is empty. Add something from the hub inventory.</p>', '<button class="btn o" type="button" data-act="close">Keep browsing</button>'); return; }
     var body = '<div class="stack">' + t.items.map(function (it) {
-      return '<div class="lrow">' + tile(it.cat) + '<div class="main"><div class="top"><div><h4>' + esc(it.name) + '</h4><p class="meta">' + qtyText(it) + " · Grade " + it.grade + "</p></div><b>" + money(it.price) + '</b></div><div class="acts"><button class="btn xs ghost" type="button" data-act="uncart" data-id="' + it.id + '" data-recart="1">Remove</button></div></div></div>';
+      return '<div class="lrow">' + tile(it.cat) + '<div class="main"><div class="top"><div><h3>' + esc(it.name) + '</h3><p class="meta">' + qtyText(it) + " · Grade " + it.grade + "</p></div><b>" + money(it.price) + '</b></div><div class="acts"><button class="btn xs ghost" type="button" data-act="uncart" data-id="' + it.id + '" data-recart="1">Remove</button></div></div></div>';
     }).join("") + "</div>" +
       '<span class="lbl" style="margin-top:18px">How do you want it?</span><div class="seg">' +
       '<label><input type="radio" name="fulfill" value="pickup"' + (S.fulfill === "pickup" ? " checked" : "") + "><span>Hub pickup<small>Free · ready tomorrow</small></span></label>" +
@@ -572,7 +595,7 @@ window.ReSourceDemo = (function () {
   function showConfirm(r) {
     openDialog("Order #" + r.no + " placed",
       '<p class="ok">Thanks! ' + r.t.items.length + " item" + (r.t.items.length > 1 ? "s" : "") + " reserved for " + r.how + ". Total " + money(r.t.total) + ".</p>" +
-      '<h4 style="margin-top:16px">What happens next</h4><ol style="margin:8px 0 0;padding-left:20px;color:var(--mute);font-size:15px;display:grid;gap:6px">' +
+      '<h3 style="margin-top:16px">What happens next</h3><ol style="margin:8px 0 0;padding-left:20px;color:var(--mute);font-size:15px;display:grid;gap:6px">' +
       "<li>The hub stages your order " + (r.how === "delivery" ? "for delivery" : "for pickup tomorrow") + ".</li>" +
       "<li>Staff confirm the handover when you collect it.</li><li>The seller’s payout is released at that moment.</li></ol>" +
       '<p class="src">Look at the activity feed: the seller and the hub were both notified.</p>',
@@ -594,6 +617,8 @@ window.ReSourceDemo = (function () {
 
   /* ---------- Events ---------- */
   function onClick(e) {
+    // The tour card can be docked inside the demo, so ignore its clicks bubbling up to the demo root.
+    if (e.currentTarget === root && e.composedPath().indexOf(tourEl) >= 0) return;
     var b = e.target.closest("[data-act]"); if (!b) return;
     var act = b.dataset.act, id = Number(b.dataset.id), rerender = true;
     switch (act) {
@@ -620,7 +645,23 @@ window.ReSourceDemo = (function () {
         if (cb) cb.innerHTML = svg("buyer").replace('<svg ', '<svg width="18" height="18" ') + " Cart" + (S.cart.length ? '<span class="badge">' + S.cart.length + "</span>" : "");
         root.querySelector(".roles").outerHTML = rolesHTML();
       } else render();
+      restoreFocus(b);
     }
+  }
+
+  // A re-render replaces the button that was clicked; put focus back on its replacement.
+  function restoreFocus(b) {
+    if (document.contains(b) || (dlg.open && dlg.contains(document.activeElement))) return;
+    var act = b.dataset.act, sel = '[data-act="' + act + '"]';
+    if (b.dataset.role) sel += '[data-role="' + b.dataset.role + '"]';
+    if (b.dataset.id) sel += '[data-id="' + b.dataset.id + '"]';
+    if (b.dataset.g) sel += '[data-g="' + b.dataset.g + '"]';
+    if (b.dataset.ps) sel += '[data-ps="' + b.dataset.ps + '"]';
+    var next = document.querySelector(sel);
+    if (!next && act === "role") next = root.querySelector('.role[aria-pressed="true"]');
+    if (!next && act.indexOf("tour") === 0) next = tourEl.querySelector("button:not(.th button)") || tourEl.querySelector("button");
+    if (!next) next = root.querySelector("#dv h2, #dv h3");
+    if (next) { if (!next.matches("button, a, input, select, textarea")) next.setAttribute("tabindex", "-1"); next.focus({ preventScroll: true }); }
   }
 
   function onInput(e) {
@@ -652,12 +693,21 @@ window.ReSourceDemo = (function () {
   function init() {
     root = document.getElementById("demo");
     S = load();
-    dlg = document.createElement("dialog"); dlg.setAttribute("aria-label", "Details"); document.body.appendChild(dlg);
+    dlg = document.createElement("dialog"); dlg.setAttribute("aria-labelledby", "dlgTitle"); document.body.appendChild(dlg);
     tourEl = document.createElement("div"); tourEl.className = "tour"; tourEl.hidden = true; tourEl.setAttribute("role", "region"); tourEl.setAttribute("aria-label", "Guided demo"); document.body.appendChild(tourEl);
     [root, dlg, tourEl].forEach(function (el) { el.addEventListener("click", onClick); el.addEventListener("change", onChange); });
     root.addEventListener("input", onInput); root.addEventListener("submit", onSubmit);
     dlg.addEventListener("click", function (e) { if (e.target === dlg) closeDialog(); });
-    dlg.addEventListener("close", function () { if (active) render(); });
+    dlg.addEventListener("close", function () {
+      if (active) render();
+      // Return focus to the control that opened the dialog, or its re-rendered twin.
+      var back = opener && document.contains(opener) ? opener : null;
+      if (!back && opener && opener.dataset && opener.dataset.act) {
+        back = root.querySelector('[data-act="' + opener.dataset.act + '"]' + (opener.dataset.id ? '[data-id="' + opener.dataset.id + '"]' : ""));
+      }
+      if (back) back.focus();
+      opener = null;
+    });
     window.addEventListener("resize", function () { if (active && S.tour) placeTour(); });
     document.getElementById("tourBtn").addEventListener("click", function () { startTour(); render(); });
     var resetBtn = document.getElementById("resetBtn"), resetTimer = null;
@@ -674,6 +724,7 @@ window.ReSourceDemo = (function () {
   }
 
   return {
+    data: { CATS: CATS, GR: GR, COMMISSION: COMMISSION, PICKUP: PICKUP, PICKUP_BULK: PICKUP_BULK, NONPROFIT: NONPROFIT, money: money },
     enter: function (param) {
       if (!root) init();
       active = true;
